@@ -1,0 +1,37 @@
+cabal-version: 3.0
+name: racc-proof-assistant
+version: 0.1.0.0
+synopsis: A simple interactive proof assistant for intuitionistic propositional logic
+license: BSD-3-Clause
+license-file: LICENSE
+author: Jasper Laumen
+maintainer: 96011116+JLaumen@users.noreply.github.com
+category: Math
+build-type: Simple
+extra-doc-files:
+  CHANGELOG.md
+  README.md
+
+common shared
+  default-language: GHC2021
+  default-extensions:
+    LambdaCase
+    OverloadedStrings
+
+  ghc-options:
+    -Wall
+    -Wcompat
+    -Widentities
+    -Wincomplete-record-updates
+    -Wincomplete-uni-patterns
+    -Wmissing-export-lists
+    -Wmissing-home-modules
+    -Wpartial-fields
+    -Wredundant-constraints
+
+executable racc-proof-assistant
+  import: shared
+  hs-source-dirs: app
+  main-is: Main.hs
+  build-depends:
+    base >=4.20 && <5

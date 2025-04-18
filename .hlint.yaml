@@ -1,0 +1,8 @@
+- arguments:
+    - --language=GHC2021
+    - -XLambdaCase
+    - -XOverloadedStrings
+
+- ignore:
+    name: Use newtype instead of data
+    within: []

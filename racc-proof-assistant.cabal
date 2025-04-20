@@ -29,6 +29,16 @@ common shared
     -Wpartial-fields
     -Wredundant-constraints
 
+library
+  import: shared
+  hs-source-dirs: src
+  exposed-modules:
+    Racc.Logic.Formula
+
+  build-depends:
+    base >=4.20 && <5,
+    text >=2.0 && <2.2,
+
 executable racc-proof-assistant
   import: shared
   hs-source-dirs: app

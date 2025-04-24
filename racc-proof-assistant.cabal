@@ -33,7 +33,13 @@ library
   import: shared
   hs-source-dirs: src
   exposed-modules:
+    Racc.Diagnostic
     Racc.Logic.Formula
+    Racc.Style
+    Racc.Syntax.Error
+    Racc.Syntax.Lexer
+    Racc.Syntax.Parser
+    Racc.Syntax.Token
 
   build-depends:
     base >=4.20 && <5,
@@ -45,3 +51,19 @@ executable racc-proof-assistant
   main-is: Main.hs
   build-depends:
     base >=4.20 && <5
+
+test-suite racc-proof-assistant-test
+  import: shared
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  other-modules:
+    ParserSpec
+
+  build-depends:
+    base >=4.20 && <5,
+    racc-proof-assistant,
+    tasty >=1.4 && <1.6,
+    tasty-hunit >=0.10 && <0.11,
+    tasty-quickcheck >=0.10 && <0.12,
+    text >=2.0 && <2.2,

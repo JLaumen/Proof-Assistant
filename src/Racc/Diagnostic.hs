@@ -4,10 +4,13 @@ module Racc.Diagnostic
     mergeSpan,
     Diagnostic (..),
     renderDiagnostic,
+    suggestClosest,
   )
 where
 
 import Data.Char (isControl)
+import Data.List (minimumBy)
+import Data.Ord (comparing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Racc.Style (Style, accent, bold, failure)
@@ -48,3 +51,25 @@ renderDiagnostic style source (Diagnostic (Span start end) message label hint) =
     carets = T.replicate (max 1 (end - start)) "^"
     -- Keep the source on one line, with one column per character.
     blankControl c = if isControl c then ' ' else c
+
+-- | The candidate closest to a misspelled word, ignoring case. Allows roughly
+-- one edit for every three characters.
+suggestClosest :: Text -> [Text] -> Maybe Text
+suggestClosest word candidates =
+  case filter ((<= limit) . snd) (map withDistance candidates) of
+    [] -> Nothing
+    close -> Just (fst (minimumBy (comparing snd) close))
+  where
+    limit = (T.length word + 1) `div` 3
+    withDistance candidate =
+      (candidate, editDistance (T.unpack (T.toLower word)) (T.unpack candidate))
+
+-- | Levenshtein distance. Each row holds the cost of turning every prefix of the
+-- source into the part of the target seen so far.
+editDistance :: String -> String -> Int
+editDistance source target =
+  foldl' (\_ cost -> cost) 0 (foldl' nextRow [0 .. length source] (zip [1 ..] target))
+  where
+    nextRow row (i, c) = scanl (cell c) i (zip3 source row (drop 1 row))
+    cell c left (s, diagonal, up) =
+      min (diagonal + if s == c then 0 else 1) (1 + min left up)

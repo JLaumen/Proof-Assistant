@@ -33,6 +33,16 @@ data SyntaxError
   | ExpectedClosingParenthesis !Token
   | UnmatchedClosingParenthesis
   | TrailingInput !Token
+  | ExpectedTactic !Token
+  | -- | The unknown word, and the closest known one.
+    UnknownTactic !Text !(Maybe Text)
+  | -- | The available commands, and what was found instead.
+    ExpectedCommand ![Text] !Token
+  | -- | The available commands, the unknown one, and the closest known one.
+    UnknownCommand ![Text] !Text !(Maybe Text)
+  | -- | How to use the command, and what was found instead of a name.
+    ExpectedName !Text !Token
+  | ExtraArgument !Text !Token
   deriving (Eq, Show)
 
 failAt :: Span -> SyntaxError -> Either Diagnostic a
@@ -110,6 +120,36 @@ explain at = \case
       ("Unexpected " <> describeToken found <> " after formula")
       "expected a connective"
       "Did you forget a connective such as '/\\', '\\/' or '->'?"
+  ExpectedTactic found ->
+    diagnostic
+      ("Expected a tactic, found " <> describeToken found)
+      "expected a tactic"
+      listTactics
+  UnknownTactic name suggestion ->
+    diagnostic
+      ("Unknown tactic '" <> name <> "'")
+      "not a tactic"
+      (maybe listTactics didYouMean suggestion)
+  ExpectedCommand commands found ->
+    diagnostic
+      ("Expected a command after ':', found " <> describeToken found)
+      "incomplete command"
+      (list commands)
+  UnknownCommand commands name suggestion ->
+    diagnostic
+      ("Unknown command '" <> name <> "'")
+      "not a command"
+      (maybe (list commands) didYouMean suggestion)
+  ExpectedName usage found ->
+    diagnostic
+      ("Expected a hypothesis name, found " <> describeToken found)
+      "expected a name"
+      ("Usage: " <> usage)
+  ExtraArgument usage found ->
+    diagnostic
+      ("Unexpected extra argument " <> describeToken found)
+      "expected end of input"
+      ("Usage: " <> usage)
   where
     diagnostic = Diagnostic at
     useInstead connective =
@@ -121,6 +161,9 @@ explain at = \case
             <> " for "
             <> connectiveName connective
             <> "."
+    didYouMean suggestion = "Did you mean '" <> suggestion <> "'?"
+    listTactics = "Type ':help' to list all tactics."
+    list commands = "The commands are " <> enumerate commands <> "."
     spellings = map connectiveSpellings [minBound ..]
     quote text = "'" <> text <> "'"
     quoteChar c

@@ -5,7 +5,15 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Racc.Diagnostic (Diagnostic (..), Span (..), renderDiagnostic)
 import Racc.Logic.Formula (Formula (..), prettyFormula)
+import Racc.Logic.Tactic (Tactic (..))
 import Racc.Style (Style (..))
+import Racc.Syntax.Command
+  ( Meta (..),
+    ProofCommand (..),
+    TopCommand (..),
+    parseProofCommand,
+    parseTopCommand,
+  )
 import Racc.Syntax.Parser (parseFormula)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
@@ -17,6 +25,7 @@ parserTests =
     "Parser & Diagnostics"
     [ formulaSuccessTests,
       formulaErrorTests,
+      commandParserTests,
       diagnosticRenderTests,
       propertyTests
     ]
@@ -113,6 +122,71 @@ formulaErrorTests =
         expectDiagContains "Invalid name '1a'" (parseFormula "1a -> a")
     ]
 
+commandParserTests :: TestTree
+commandParserTests =
+  testGroup
+    "Command parsing"
+    [ testCase "all valid proof commands" $ do
+        parseProofCommand "intro" @?= Right (Run (Intro Nothing))
+        parseProofCommand "intro h" @?= Right (Run (Intro (Just "h")))
+        parseProofCommand "exact h" @?= Right (Run (Exact "h"))
+        parseProofCommand "assumption" @?= Right (Run Assumption)
+        parseProofCommand "apply h" @?= Right (Run (Apply "h"))
+        parseProofCommand "split" @?= Right (Run Split)
+        parseProofCommand "left" @?= Right (Run LeftSide)
+        parseProofCommand "right" @?= Right (Run RightSide)
+        parseProofCommand "destruct h" @?= Right (Run (Destruct "h" Nothing))
+        parseProofCommand "destruct h x y" @?= Right (Run (Destruct "h" (Just ("x", "y"))))
+        parseProofCommand "trivial" @?= Right (Run Trivial)
+        parseProofCommand "exfalso" @?= Right (Run Exfalso)
+        parseProofCommand "have a -> b"
+          @?= Right (Run (Have Nothing (Implies (Var "a") (Var "b"))))
+        parseProofCommand "  undo  " @?= Right Undo
+        parseProofCommand ":help" @?= Right (ProofMeta Help)
+        parseProofCommand ":h" @?= Right (ProofMeta Help)
+        parseProofCommand ":quit" @?= Right (ProofMeta Quit)
+        parseProofCommand ":q" @?= Right (ProofMeta Quit),
+      testCase "have distinguishes a label from a formula" $ do
+        parseProofCommand "have h : a" @?= Right (Run (Have (Just "h") (Var "a")))
+        parseProofCommand "have h:a" @?= Right (Run (Have (Just "h") (Var "a")))
+        parseProofCommand "have h" @?= Right (Run (Have Nothing (Var "h")))
+        expectDiagContains "Expected a formula" (parseProofCommand "have")
+        expectDiagContains "Expected a formula" (parseProofCommand "have h :"),
+      testCase "tactic names are matched as whole words" $ do
+        expectHintContains "Did you mean 'have'?" (parseProofCommand "havee")
+        expectDiagContains "Unknown tactic 'applyfoo'" (parseProofCommand "applyfoo"),
+      testCase "typo and case suggestions" $ do
+        expectHintContains "Did you mean 'intro'?" (parseProofCommand "inro")
+        expectHintContains "Did you mean 'split'?" (parseProofCommand "Split")
+        expectHintContains "Did you mean 'apply'?" (parseProofCommand "aply h")
+        expectHintContains "Did you mean ':help'?" (parseProofCommand "help")
+        expectHintContains "Did you mean ':quit'?" (parseProofCommand "quit")
+        expectHintContains "Did you mean ':help'?" (parseProofCommand ":hlp")
+        expectHintContains "Type ':help'" (parseProofCommand "x"),
+      testCase "top-level colon commands and variable parity" $ do
+        parseTopCommand ":help" @?= Right (TopMeta Help)
+        parseTopCommand ":h" @?= Right (TopMeta Help)
+        parseTopCommand ":quit" @?= Right (TopMeta Quit)
+        parseTopCommand ":q" @?= Right (TopMeta Quit)
+        parseTopCommand "help" @?= Right (Prove (Var "help"))
+        parseTopCommand "quit" @?= Right (Prove (Var "quit"))
+        parseTopCommand "q" @?= Right (Prove (Var "q"))
+        expectHintContains "Did you mean ':quit'?" (parseTopCommand ":qut")
+        expectDiagContains "Unexpected extra argument" (parseTopCommand ":q extra")
+        expectDiagContains "Expected a command after ':'" (parseTopCommand ":"),
+      testCase "arguments are validated" $ do
+        expectDiagContains "Unexpected extra argument 'a'" (parseProofCommand "split a")
+        expectDiagContains "Unexpected extra argument 'b'" (parseProofCommand "intro a b")
+        expectDiagContains "Unexpected extra argument 'b'" (parseProofCommand "apply a b")
+        expectDiagContains "Expected a hypothesis name" (parseProofCommand "apply")
+        expectDiagContains "Expected a hypothesis name" (parseProofCommand "exact True")
+        expectDiagContains "Expected a hypothesis name" (parseProofCommand "destruct h x")
+        expectHintContains "Usage: destruct h [x y]" (parseProofCommand "destruct"),
+      testCase "formula argument error preserves full-line span" $ do
+        diag <- expectDiagnostic (parseProofCommand "have (a -> b")
+        diagSpan diag @?= Span 5 6
+    ]
+
 diagnosticRenderTests :: TestTree
 diagnosticRenderTests =
   testGroup
@@ -134,9 +208,16 @@ propertyTests =
         \(ArbFormula f) -> parseFormula (prettyFormula f) == Right f,
       testProperty "ASCII pretty-print round-trips through parseFormula" $
         \(ArbFormula f) -> parseFormula (toAscii (prettyFormula f)) == Right f,
-      testProperty "parser is total on arbitrary strings" $
-        \s -> foldr seq True (show (parseFormula (T.pack s)))
+      testProperty "parsers are total on arbitrary strings" $
+        \s ->
+          let txt = T.pack s
+           in total (parseFormula txt)
+                && total (parseTopCommand txt)
+                && total (parseProofCommand txt)
     ]
+  where
+    total :: (Show a) => Either Diagnostic a -> Bool
+    total result = foldr seq True (show result)
 
 toAscii :: Text -> Text
 toAscii = T.concatMap $ \case

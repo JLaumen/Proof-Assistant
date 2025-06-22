@@ -2,6 +2,7 @@ module Main (main) where
 
 import KernelSpec (kernelTests)
 import ParserSpec (parserTests)
+import ProofSpec (proofTests)
 import Test.Tasty (defaultMain, testGroup)
 
 main :: IO ()
@@ -10,5 +11,6 @@ main =
     testGroup
       "racc-proof-assistant"
       [ parserTests,
-        kernelTests
+        kernelTests,
+        proofTests
       ]

@@ -36,7 +36,10 @@ library
     Racc.Diagnostic
     Racc.Logic.Formula
     Racc.Logic.Kernel
+    Racc.Logic.Proof
+    Racc.Logic.Tactic
     Racc.Style
+    Racc.Syntax.Command
     Racc.Syntax.Error
     Racc.Syntax.Lexer
     Racc.Syntax.Parser
@@ -62,6 +65,7 @@ test-suite racc-proof-assistant-test
   other-modules:
     KernelSpec
     ParserSpec
+    ProofSpec
 
   build-depends:
     base >=4.20 && <5,

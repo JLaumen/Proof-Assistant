@@ -38,6 +38,7 @@ library
     Racc.Logic.Kernel
     Racc.Logic.Proof
     Racc.Logic.Tactic
+    Racc.Repl
     Racc.Style
     Racc.Syntax.Command
     Racc.Syntax.Error
@@ -55,7 +56,10 @@ executable racc-proof-assistant
   hs-source-dirs: app
   main-is: Main.hs
   build-depends:
-    base >=4.20 && <5
+    ansi-terminal >=1.0 && <1.2,
+    base >=4.20 && <5,
+    racc-proof-assistant,
+    text >=2.0 && <2.2,
 
 test-suite racc-proof-assistant-test
   import: shared

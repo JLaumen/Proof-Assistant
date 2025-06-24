@@ -17,6 +17,89 @@
 
 An interactive LCF-style proof assistant for intuitionistic propositional logic written in Haskell.
 
+## Quick Start
+
+1. Install GHC and Cabal via [GHCup](https://www.haskell.org/ghcup/) (GHC 9.10+).
+2. Run `make run` (or `cabal run`).
+3. Enter a formula to start an interactive proof, `:help` (`:h`) for syntax, or `:quit` (`:q`) to quit.
+
+## Formula Syntax
+
+| Syntax | Unicode | Meaning |
+| --- | --- | --- |
+| `a /\ b` | `a ∧ b` | Conjunction (left-associative) |
+| `a \/ b` | `a ∨ b` | Disjunction (left-associative) |
+| `a -> b` | `a → b` | Implication (right-associative) |
+| `a <-> b` | `a ↔ b` | Bi-implication (non-associative, desugars to `(a -> b) /\ (b -> a)`) |
+| `~a` | `¬a` | Negation (desugars to `a -> False`) |
+| `True` / `False` | `⊤` / `⊥` | Truth / falsehood constants |
+| `a`, `P`, `x1` | — | Propositional variables (`[a-zA-Z_][a-zA-Z0-9_']*`) |
+| `(a)` | — | Grouping parentheses |
+
+Precedence (highest to lowest): `~` > `/\` > `\/` > `->` > `<->`. Formulas are printed in Unicode, with `a -> False` shown as `¬a`.
+
+## Tactics
+
+Tactics act on the current goal and refer to hypotheses by name. Arguments in brackets are optional; omitted names become `h1`, `h2`, and so on.
+
+| Tactic | Effect |
+| --- | --- |
+| `intro [h]` | Turn goal `a -> b` into goal `b` with new hypothesis `h : a` |
+| `exact h` | Close the goal with hypothesis `h` |
+| `assumption` | Close the goal with any matching hypothesis |
+| `apply h` | Use `h : a -> ... -> goal`, leaving each premise as a goal |
+| `split` | Turn goal `a /\ b` into goals `a` and `b` |
+| `left` / `right` | Turn goal `a \/ b` into goal `a` (or `b`) |
+| `destruct h [x y]` | Replace `h : a /\ b` by `x : a` and `y : b`; do cases on `h : a \/ b`, with `x : a` in the first goal and `y : b` in the second; or close the goal if `h : False` |
+| `trivial` | Close goal `True` (`⊤`) |
+| `exfalso` | Turn any goal into goal `False` (`⊥`) |
+| `have [h :] f` | Prove `f` first, then continue with new hypothesis `h : f` |
+| `undo` | Take back the latest step |
+| `:help`, `:h` | List all tactics |
+| `:quit`, `:q` | Abort the current proof |
+
+With these tactics you can prove every constructively valid propositional formula. For example:
+
+```text
+racc> a /\ b -> b /\ a
+
+Goal (1 of 1)
+  ⊢ a ∧ b → b ∧ a
+
+proof> intro h
+
+Goal (1 of 1)
+  h : a ∧ b
+  ⊢ b ∧ a
+
+proof> destruct h x y
+
+Goal (1 of 1)
+  x : a
+  y : b
+  ⊢ b ∧ a
+
+proof> split
+
+Goal (1 of 2)
+  x : a
+  y : b
+  ⊢ b
+
+proof> exact y
+
+Goal (1 of 1)
+  x : a
+  y : b
+  ⊢ a
+
+proof> exact x
+
+Proof completed!
+Theorem: ⊢ a ∧ b → b ∧ a
+Script:  intro h ; destruct h x y ; split ; exact y ; exact x
+```
+
 ## Development
 
 ```bash

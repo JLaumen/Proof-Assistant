@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Haskell
+        id: setup
+        uses: haskell-actions/setup@v2
+        with:
+          ghc-version: "9.10.3"
+          cabal-version: "latest"
+
+      - name: Cache Cabal store
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ steps.setup.outputs.cabal-store }}
+            dist-newstyle
+          key: cabal-${{ runner.os }}-ghc-9.10.3-${{ hashFiles('**/*.cabal') }}
+          restore-keys: |
+            cabal-${{ runner.os }}-ghc-9.10.3-
+
+      # Formatting and hints differ between versions, so these are pinned.
+      - name: Install formatter and linter
+        run: |
+          fetch() {
+            curl -sSfL -o "$2" "$1"
+            echo "$3  $2" | sha256sum --check
+          }
+          mkdir -p "$RUNNER_TEMP/tools"
+          cd "$RUNNER_TEMP/tools"
+          fetch https://github.com/tweag/ormolu/releases/download/0.9.0.0/ormolu-x86_64-linux.zip \
+            ormolu.zip 367eb4969986504cf171f71f91e24ea5d7d9d97c41701e8e6eef9b642fd0d201
+          fetch https://github.com/ndmitchell/hlint/releases/download/v3.10/hlint-3.10-x86_64-linux.tar.gz \
+            hlint.tar.gz ccabc8802a58154699a3583b8dddc5ea2e6d65753a62c45c0e80088ebb16b42b
+          fetch https://github.com/tfausak/cabal-gild/releases/download/1.8.4.2/cabal-gild-1.8.4.2-linux-x64.tar.gz \
+            cabal-gild.tar.gz 86310b00f83d949706d35626cd1f65463423edb65771e02fe2b4419707c5d162
+          unzip -q ormolu.zip
+          tar xzf hlint.tar.gz
+          tar xzf cabal-gild.tar.gz
+          chmod +x ormolu cabal-gild
+          echo "$PWD" >> "$GITHUB_PATH"
+          echo "$PWD/hlint-3.10" >> "$GITHUB_PATH"
+
+      - name: Check formatting
+        run: make format-check
+
+      - name: Lint
+        run: make lint
+
+      - name: Build with -Werror
+        run: cabal build all --enable-tests --ghc-options=-Werror
+
+      - name: Run tests
+        run: make test

@@ -6,9 +6,12 @@ module Racc.Repl
     Step (..),
     handleLine,
     handleEnd,
+    screen,
+    welcome,
   )
 where
 
+import Data.Foldable (toList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Racc.Diagnostic (Diagnostic, renderDiagnostic)
@@ -36,48 +39,49 @@ import Racc.Syntax.Command
     proofCommandHelp,
   )
 
-data Repl
+-- | What is going on, and the last message about it.
+data Repl = Repl !Mode !(Maybe Text)
+
+data Mode
   = Idle
   | Proving !Proof
 
 initialRepl :: Repl
-initialRepl = Idle
+initialRepl = Repl Idle Nothing
 
 prompt :: Repl -> Text
-prompt = \case
+prompt (Repl mode _) = case mode of
   Idle -> "racc> "
   Proving _ -> "proof> "
 
--- | What to print, and whether to go on.
 data Step
-  = Continue !Repl !Text
-  | Exit !Text
+  = -- | The new state, and what to print if the output scrolls by.
+    Continue !Repl !Text
+  | -- | The last words.
+    Exit !Text
 
 handleLine :: Style -> Text -> Repl -> Step
-handleLine style line repl = case repl of
-  Idle
-    | blank -> Continue Idle ""
-    | otherwise -> either rejected runTop (parseTopCommand line)
-  Proving proof
-    | blank -> showProof style proof
-    | otherwise ->
+handleLine style line repl@(Repl mode _)
+  | T.null source = Continue repl (transcript (goalOf style mode))
+  | otherwise = case mode of
+      Idle -> either rejected runTop (parseTopCommand line)
+      Proving proof ->
         either rejected (runProof style source proof) (parseProofCommand line)
   where
     source = T.strip line
-    blank = T.null source
 
     rejected :: Diagnostic -> Step
-    rejected = Continue repl . block . renderDiagnostic style line
+    rejected = stay mode . renderDiagnostic style line
 
     runTop :: TopCommand -> Step
     runTop = \case
-      Prove formula -> showProof style (start formula)
-      TopMeta Help -> Continue Idle (block formulaHelp)
+      Prove formula -> moveTo style (Proving (start formula)) Nothing
+      TopMeta Help -> stay Idle formulaHelp
       TopMeta Quit -> Exit "Goodbye!\n"
 
 -- | What to print when the input ends.
 handleEnd :: Repl -> Text
-handleEnd = \case
+handleEnd (Repl mode _) = case mode of
   Idle -> "\nGoodbye!\n"
   Proving _ -> "\nProof aborted.\nGoodbye!\n"
 
@@ -85,28 +89,63 @@ runProof :: Style -> Text -> Proof -> ProofCommand -> Step
 runProof style source proof = \case
   Run tactic -> case step source tactic proof of
     Left err -> failed (renderProofError err)
-    Right (Open next) -> showProof style next
-    Right (Proved theorem steps) -> Continue Idle (block (renderProved style theorem steps))
-  Undo -> maybe (failed "There is no step to undo.") (showProof style) (undo proof)
-  ProofMeta Help -> Continue (Proving proof) (block proofHelp)
-  ProofMeta Quit -> Continue Idle (block "Proof aborted.")
+    Right (Open next) -> moveTo style (Proving next) Nothing
+    Right (Proved theorem steps) ->
+      moveTo style Idle (Just (renderProved style theorem steps))
+  Undo -> case undo proof of
+    Nothing -> failed "There is no step to undo."
+    Just earlier -> moveTo style (Proving earlier) Nothing
+  ProofMeta Help -> stay mode proofHelp
+  ProofMeta Quit -> moveTo style Idle (Just "Proof aborted.")
   where
-    failed message =
-      Continue (Proving proof) (block (failure style "error:" <> " " <> message))
+    mode = Proving proof
+    failed message = stay mode (failure style "error:" <> " " <> message)
 
-showProof :: Style -> Proof -> Step
-showProof style proof = Continue (Proving proof) (block (renderProof style proof))
+-- | Show a message about a situation that stays the same.
+stay :: Mode -> Text -> Step
+stay mode message = Continue (Repl mode (Just message)) (transcript [message])
+
+-- | Go to a new situation, with a message if there is more to say about it.
+moveTo :: Style -> Mode -> Maybe Text -> Step
+moveTo style mode message =
+  Continue (Repl mode message) (transcript (toList message <> goalOf style mode))
+
+-- | Paragraphs that are set off from the prompts around them.
+transcript :: [Text] -> Text
+transcript = \case
+  [] -> ""
+  paragraphs -> "\n" <> foldMap (<> "\n\n") paragraphs
+
+-- | Output for an empty screen: everything that is relevant now, with the message
+-- next to the prompt that it is about.
+screen :: Style -> Repl -> Text
+screen style (Repl mode message) = foldMap (<> "\n\n") $ case mode of
+  Idle -> toList message <> [welcome]
+  Proving _ -> goalOf style mode <> toList message
+
+goalOf :: Style -> Mode -> [Text]
+goalOf style = \case
+  Idle -> []
+  Proving proof -> [renderProof style proof]
+
+welcome :: Text
+welcome = "Enter a formula to prove it, ':help' for help, or ':quit' to exit."
 
 renderProof :: Style -> Proof -> Text
-renderProof style proof =
-  T.intercalate "\n" ([header] <> map hypothesis hypotheses <> [turnstile])
+renderProof style proof = header <> "\n" <> renderGoal style (currentGoal proof)
   where
-    Goal hypotheses goal = currentGoal proof
     header = bold style "Goal" <> " (1 of " <> T.pack (show (openGoalCount proof)) <> ")"
+
+-- | The formulas are aligned, with the turnstile below the colons.
+renderGoal :: Style -> Goal -> Text
+renderGoal style (Goal hypotheses target) =
+  T.intercalate "\n" (map hypothesis hypotheses <> [turnstile])
+  where
     width = foldl' max 0 (map (T.length . fst) hypotheses)
     hypothesis (name, f) =
       "  " <> accent style (T.justifyLeft width ' ' name) <> " : " <> prettyFormula f
-    turnstile = "  " <> accent style "⊢" <> " " <> prettyFormula goal
+    turnstile =
+      "  " <> T.replicate width " " <> " " <> accent style "⊢" <> " " <> prettyFormula target
 
 renderProved :: Style -> Theorem -> [Text] -> Text
 renderProved style theorem steps =
@@ -117,45 +156,36 @@ renderProved style theorem steps =
       "Script:  " <> T.intercalate " ; " steps
     ]
 
--- | Set output apart from the surrounding prompts.
-block :: Text -> Text
-block text = "\n" <> text <> "\n\n"
-
 formulaHelp :: Text
 formulaHelp =
-  T.intercalate
-    "\n"
-    [ "Enter a formula to prove it. From tightest to loosest binding:",
-      table
-        [ ("~a", "¬a      negation, short for a -> False"),
-          ("a /\\ b", "a ∧ b   conjunction, left-associative"),
-          ("a \\/ b", "a ∨ b   disjunction, left-associative"),
-          ("a -> b", "a → b   implication, right-associative"),
-          ("a <-> b", "a ↔ b   bi-implication, short for (a -> b) /\\ (b -> a)")
-        ],
-      "Atoms are True (⊤), False (⊥), names such as a, P or x1, and (a).",
-      "",
-      metaHelp "exit"
+  help
+    "Enter a formula to prove it. From tightest to loosest binding:"
+    [ ("~a", "¬a      negation, short for a -> False"),
+      ("a /\\ b", "a ∧ b   conjunction, left-associative"),
+      ("a \\/ b", "a ∨ b   disjunction, left-associative"),
+      ("a -> b", "a → b   implication, right-associative"),
+      ("a <-> b", "a ↔ b   bi-implication, short for (a -> b) /\\ (b -> a)")
     ]
+    ["Atoms are True (⊤), False (⊥), names such as a, P or x1, and (a)."]
+    "exit"
 
 proofHelp :: Text
 proofHelp =
-  T.intercalate
-    "\n"
-    [ "Tactics apply to the current goal. Parts in [brackets] are optional.",
-      table proofCommandHelp,
-      "",
-      metaHelp "abort the current proof"
-    ]
+  help
+    "Tactics apply to the current goal. Parts in [brackets] are optional."
+    proofCommandHelp
+    []
+    "abort the current proof"
 
-metaHelp :: Text -> Text
-metaHelp quit = table [row Help "show this message", row Quit quit]
+-- | An introduction, a table, notes, and the commands that work everywhere, given
+-- what quitting does. The columns of both tables line up.
+help :: Text -> [(Text, Text)] -> [Text] -> Text -> Text
+help introduction rows notes quit =
+  T.intercalate "\n" $
+    [introduction] <> map entry rows <> notes <> [""] <> map entry metaRows
   where
-    row command summary =
+    metaRows = [metaRow Help "show this message", metaRow Quit quit]
+    metaRow command summary =
       let (full, short) = metaNames command in (full <> ", " <> short, summary)
-
-table :: [(Text, Text)] -> Text
-table rows = T.intercalate "\n" [entry left right | (left, right) <- rows]
-  where
-    width = foldl' max 0 (map (T.length . fst) rows)
-    entry left right = "  " <> T.justifyLeft width ' ' left <> "   " <> right
+    width = foldl' max 0 (map (T.length . fst) (rows <> metaRows))
+    entry (left, right) = "  " <> T.justifyLeft width ' ' left <> "   " <> right

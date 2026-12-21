@@ -62,40 +62,40 @@ Tactics act on the current goal and refer to hypotheses by name. Arguments in br
 | `:help`, `:h` | List all tactics |
 | `:quit`, `:q` | Abort the current proof |
 
-With these tactics you can prove every constructively valid propositional formula. For example:
+With these tactics you can prove every constructively valid propositional formula. In a terminal, the screen is cleared after every input, so that only the current goal shows. When input is piped, the output scrolls:
 
 ```text
 racc> a /\ b -> b /\ a
 
 Goal (1 of 1)
-  ⊢ a ∧ b → b ∧ a
+   ⊢ a ∧ b → b ∧ a
 
 proof> intro h
 
 Goal (1 of 1)
   h : a ∧ b
-  ⊢ b ∧ a
+    ⊢ b ∧ a
 
 proof> destruct h x y
 
 Goal (1 of 1)
   x : a
   y : b
-  ⊢ b ∧ a
+    ⊢ b ∧ a
 
 proof> split
 
 Goal (1 of 2)
   x : a
   y : b
-  ⊢ b
+    ⊢ b
 
 proof> exact y
 
 Goal (1 of 1)
   x : a
   y : b
-  ⊢ a
+    ⊢ a
 
 proof> exact x
 

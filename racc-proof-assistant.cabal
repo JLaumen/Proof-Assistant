@@ -70,6 +70,7 @@ test-suite racc-proof-assistant-test
     KernelSpec
     ParserSpec
     ProofSpec
+    ReplSpec
 
   build-depends:
     base >=4.20 && <5,

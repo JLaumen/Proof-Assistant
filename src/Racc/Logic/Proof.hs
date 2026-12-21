@@ -7,12 +7,14 @@ module Racc.Logic.Proof
     script,
     Outcome (..),
     step,
+    stepAll,
     undo,
     ProofError (..),
     renderProofError,
   )
 where
 
+import Control.Monad (foldM)
 import Data.Bifunctor (first)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -27,7 +29,7 @@ import Racc.Logic.Tactic
     TacticError,
     renderTacticError,
     runTactic,
-    subgoalCount,
+    subgoals,
   )
 
 -- | An unfinished proof. It always has a current goal: a proof without open
@@ -53,7 +55,7 @@ start f =
 
 -- | The number of open goals, including the current one.
 openGoalCount :: Proof -> Int
-openGoalCount proof = 1 + subgoalCount (remainder proof)
+openGoalCount proof = 1 + length (subgoals (remainder proof))
 
 -- | The applied steps in chronological order.
 script :: Proof -> [Text]
@@ -91,6 +93,18 @@ step source tactic proof = do
   where
     steps = source : reversedScript proof
     finish result continue = first KernelFailed result >>= continue
+
+-- | Apply tactics one after another, as a single step for 'undo'. Tactics after the
+-- end of the proof are ignored.
+stepAll :: [(Text, Tactic)] -> Proof -> Either ProofError Outcome
+stepAll steps proof = asOneStep <$> foldM next (Open proof) steps
+  where
+    next outcome (source, tactic) = case outcome of
+      Open current -> step source tactic current
+      Proved _ _ -> Right outcome
+    asOneStep = \case
+      Open result -> Open result {previous = Just proof}
+      outcome -> outcome
 
 -- | Check that a finished proof is closed and proves what was asked.
 verify :: Formula -> Theorem -> Either ProofError Theorem

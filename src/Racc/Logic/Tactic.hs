@@ -5,14 +5,16 @@ module Racc.Logic.Tactic
     Goal (..),
     Tactic (..),
     Refinement (..),
-    subgoalCount,
+    subgoals,
     runTactic,
+    freshNames,
     TacticError (..),
     renderTacticError,
   )
 where
 
 import Data.Maybe (fromMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Racc.Logic.Formula (Formula (..), prettyFormula, quoteFormula)
@@ -72,13 +74,10 @@ instance Applicative Refinement where
 need :: Goal -> Refinement Theorem
 need goal = Need goal (Done id)
 
-subgoalCount :: Refinement a -> Int
-subgoalCount = go 0
-  where
-    go :: Int -> Refinement b -> Int
-    go n = \case
-      Done _ -> n
-      Need _ next -> go (n + 1) next
+subgoals :: Refinement a -> [Goal]
+subgoals = \case
+  Done _ -> []
+  Need goal next -> goal : subgoals next
 
 data TacticError
   = UnknownHypothesis !Name ![Name]
@@ -170,7 +169,7 @@ destruct name names goal = do
   f <- findHypothesis name goal
   case f of
     And a b -> do
-      let (x, y) = fromMaybe (fresh, freshName (fresh : inScope)) names
+      let (x, y) = fromMaybe (freshNames goal) names
       body <- addHypothesis x a remaining >>= addHypothesis y b
       Right (useBoth f a b <$> need body)
     Or a b -> do
@@ -185,8 +184,7 @@ destruct name names goal = do
   where
     -- Generated names also avoid the removed hypothesis, so that a name does not
     -- silently change meaning from one goal to the next.
-    inScope = hypothesisNames goal
-    fresh = freshName inScope
+    fresh = fst (freshNames goal)
     remaining = goal {goalHypotheses = filter ((/= name) . fst) (goalHypotheses goal)}
     useEither f a b p q = disjElim (assume f) (impIntro a p) (impIntro b q)
     useBoth f a b p = do
@@ -217,14 +215,19 @@ addHypothesis name f goal
   | otherwise = Right goal {goalHypotheses = goalHypotheses goal <> [(name, f)]}
 
 nameOr :: Goal -> Maybe Name -> Name
-nameOr goal = fromMaybe (freshName (hypothesisNames goal))
+nameOr goal = fromMaybe (fst (freshNames goal))
 
--- | The first of @h1@, @h2@, ... that is not taken.
-freshName :: [Name] -> Name
-freshName taken = go (1 :: Int)
+-- | The first two of @h1@, @h2@, ... that no hypothesis has.
+freshNames :: Goal -> (Name, Name)
+freshNames goal = (x, y)
   where
-    go n
-      | candidate `elem` taken = go (n + 1)
-      | otherwise = candidate
+    taken = Set.fromList (hypothesisNames goal)
+    (x, next) = from 1
+    (y, _) = from next
+
+    from :: Int -> (Name, Int)
+    from n
+      | candidate `Set.member` taken = from (n + 1)
+      | otherwise = (candidate, n + 1)
       where
         candidate = "h" <> T.pack (show n)

@@ -14,11 +14,13 @@ import Racc.Logic.Proof
     script,
     start,
     step,
+    stepAll,
     undo,
   )
-import Racc.Logic.Tactic (Goal (..), Tactic, TacticError (..))
+import Racc.Logic.Tactic (Goal (..), Tactic (..), TacticError (..))
 import Racc.Syntax.Command (ProofCommand (..), parseProofCommand)
 import Racc.Syntax.Parser (parseFormula)
+import Support (mustParse)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 
@@ -133,7 +135,16 @@ undoTests =
           complete restored ["destruct h x y", "exact y", "destruct h x y", "exact x"]
         formula <- mustParse parseFormula "(a /\\ b) -> (b /\\ a)"
         assumptions theorem @?= Set.empty
-        conclusion theorem @?= formula
+        conclusion theorem @?= formula,
+      testCase "several tactics at once are one step, and only solve the current goal" $ do
+        split <- run "(a -> a) /\\ b" ["split"]
+        let steps = [("intro x", Intro (Just "x")), ("exact x", Exact "x")]
+        case stepAll steps split of
+          Right (Open solved) -> do
+            currentGoal solved @?= Goal [] (Var "b")
+            script solved @?= ["split", "intro x", "exact x"]
+            fmap script (undo solved) @?= Just ["split"]
+          _ -> assertFailure "Expected one open goal"
     ]
 
 -- | The steps complete a proof of the formula, and are recorded as its script.
@@ -191,7 +202,3 @@ mustParseTactic source = do
   case command of
     Run tactic -> pure tactic
     _ -> assertFailure (show source <> " is not a tactic")
-
-mustParse :: (Show e) => (Text -> Either e a) -> Text -> IO a
-mustParse parser source =
-  either (assertFailure . (("Cannot parse " <> show source <> ": ") <>) . show) pure (parser source)

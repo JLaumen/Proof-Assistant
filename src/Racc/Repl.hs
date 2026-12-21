@@ -4,8 +4,10 @@ module Racc.Repl
     initialRepl,
     prompt,
     Step (..),
+    Animation (..),
     handleLine,
     handleEnd,
+    pace,
     screen,
     welcome,
   )
@@ -25,8 +27,10 @@ import Racc.Logic.Proof
     renderProofError,
     start,
     step,
+    stepAll,
     undo,
   )
+import Racc.Logic.Search (Frame (..), Verdict (..), search)
 import Racc.Logic.Tactic (Goal (..))
 import Racc.Style (Style, accent, bold, failure, success)
 import Racc.Syntax.Command
@@ -37,6 +41,7 @@ import Racc.Syntax.Command
     parseProofCommand,
     parseTopCommand,
     proofCommandHelp,
+    renderTactic,
   )
 
 -- | What is going on, and the last message about it.
@@ -57,8 +62,14 @@ prompt (Repl mode _) = case mode of
 data Step
   = -- | The new state, and what to print if the output scrolls by.
     Continue !Repl !Text
+  | -- | Something that can take long: the number of seconds to wait for it, a screen
+    -- to show meanwhile, the result, and what to do if it is not ready in time.
+    Await !Int !Text Animation !Step
   | -- | The last words.
     Exit !Text
+
+-- | Screens to show for a number of milliseconds each, and what to do afterwards.
+data Animation = Animation !Int ![Text] !Step
 
 handleLine :: Style -> Text -> Repl -> Step
 handleLine style line repl@(Repl mode _)
@@ -87,11 +98,23 @@ handleEnd (Repl mode _) = case mode of
 
 runProof :: Style -> Text -> Proof -> ProofCommand -> Step
 runProof style source proof = \case
-  Run tactic -> case step source tactic proof of
-    Left err -> failed (renderProofError err)
-    Right (Open next) -> moveTo style (Proving next) Nothing
-    Right (Proved theorem steps) ->
-      moveTo style Idle (Just (renderProved style theorem steps))
+  Run tactic -> advance Nothing (step source tactic proof)
+  Auto ->
+    let (frames, verdict) = search searchLimit (currentGoal proof)
+        (delay, shown) = pace (zip [1 ..] frames)
+        result = case verdict of
+          Unprovable -> failed "This goal has no constructive proof."
+          GaveUp -> gaveUp searchLimit "goals"
+          Found tactics ->
+            let steps = [(renderTactic tactic, tactic) | tactic <- tactics]
+             in advance
+                  (Just ("Solved by: " <> joinSteps (map fst steps)))
+                  (stepAll steps proof)
+     in Await
+          searchSeconds
+          (screen style (Repl mode (Just "Searching for a proof...")))
+          (Animation delay (map (renderFrame style (length frames)) shown) result)
+          (gaveUp searchSeconds "seconds")
   Undo -> case undo proof of
     Nothing -> failed "There is no step to undo."
     Just earlier -> moveTo style (Proving earlier) Nothing
@@ -99,7 +122,14 @@ runProof style source proof = \case
   ProofMeta Quit -> moveTo style Idle (Just "Proof aborted.")
   where
     mode = Proving proof
+    advance message = \case
+      Left err -> failed (renderProofError err)
+      Right (Open next) -> moveTo style (Proving next) message
+      Right (Proved theorem steps) ->
+        moveTo style Idle (Just (renderProved style theorem steps))
     failed message = stay mode (failure style "error:" <> " " <> message)
+    gaveUp limit unit =
+      failed ("auto gave up after " <> T.pack (show limit) <> " " <> unit <> ".")
 
 -- | Show a message about a situation that stays the same.
 stay :: Mode -> Text -> Step
@@ -147,13 +177,70 @@ renderGoal style (Goal hypotheses target) =
     turnstile =
       "  " <> T.replicate width " " <> " " <> accent style "⊢" <> " " <> prettyFormula target
 
+-- | How many goals @auto@ looks at before it gives up.
+searchLimit :: Int
+searchLimit = 10000
+
+-- | How long @auto@ may take. Looking at a single goal can already take long if it
+-- is very large.
+searchSeconds :: Int
+searchSeconds = 5
+
+-- | The time to show each frame in milliseconds, and the frames to show. Long
+-- animations go faster and then skip frames, so that they last about ten seconds.
+pace :: [a] -> (Int, [a])
+pace frames = (delay, everyNth frames)
+  where
+    duration = 10000
+    shortest = 40
+    most = duration `div` shortest
+    count = length frames
+    delay = max shortest (min 250 (duration `div` max 1 count))
+    stride = (count + most - 1) `div` most
+    everyNth = \case
+      [] -> []
+      frame : rest -> frame : everyNth (drop (stride - 1) rest)
+
+-- | One moment of a search, given the total number of goals and which one this is.
+renderFrame :: Style -> Int -> (Int, Frame) -> Text
+renderFrame style total (number, Frame goal steps deadEnd) =
+  T.intercalate
+    "\n"
+    [ header <> (if deadEnd then "  " <> failure style "✗ dead end" else ""),
+      latest 72 (map renderTactic steps),
+      "",
+      renderGoal style goal
+    ]
+  where
+    header =
+      bold style "Searching:"
+        <> " goal "
+        <> T.pack (show number)
+        <> " of "
+        <> T.pack (show total)
+
+-- | As many of the latest steps as fit in the given width, but at least one. The
+-- steps are given latest first.
+latest :: Int -> [Text] -> Text
+latest width = go []
+  where
+    go shown = \case
+      [] -> joinSteps shown
+      previous : earlier
+        | null shown || T.length (joinSteps ("…" : previous : shown)) <= width ->
+            go (previous : shown) earlier
+        | otherwise -> joinSteps ("…" : shown)
+
+joinSteps :: [Text] -> Text
+joinSteps = T.intercalate " ; "
+
 renderProved :: Style -> Theorem -> [Text] -> Text
 renderProved style theorem steps =
   T.intercalate
     "\n"
     [ success style "Proof completed!",
       "Theorem: ⊢ " <> prettyFormula (conclusion theorem),
-      "Script:  " <> T.intercalate " ; " steps
+      "Script:  " <> joinSteps steps
     ]
 
 formulaHelp :: Text

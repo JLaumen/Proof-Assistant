@@ -58,6 +58,7 @@ Tactics act on the current goal and refer to hypotheses by name. Arguments in br
 | `trivial` | Close goal `True` (`⊤`) |
 | `exfalso` | Turn any goal into goal `False` (`⊥`) |
 | `have [h :] f` | Prove `f` first, then continue with new hypothesis `h : f` |
+| `auto` | Search for a proof of the goal |
 | `undo` | Take back the latest step |
 | `:help`, `:h` | List all tactics |
 | `:quit`, `:q` | Abort the current proof |
@@ -103,6 +104,14 @@ Proof completed!
 Theorem: ⊢ a ∧ b → b ∧ a
 Script:  intro h ; destruct h x y ; split ; exact y ; exact x
 ```
+
+## Automatic Proofs
+
+`auto` either solves the current goal or tells you that it has no constructive proof. In a terminal you can watch the search: each goal it looks at is shown with the steps that lead there, and dead ends are marked. Press Enter or Space to skip to the result.
+
+The steps it finds are ordinary tactics. They become part of the proof script, so you can study them or enter them yourself, and the kernel checks them like any other proof. `undo` takes them back all at once.
+
+Proof search can take exponentially long, so `auto` gives up after a fixed number of goals or a few seconds.
 
 ## Development
 

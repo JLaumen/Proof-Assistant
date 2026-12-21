@@ -13,11 +13,13 @@ import Racc.Syntax.Command
     TopCommand (..),
     parseProofCommand,
     parseTopCommand,
+    renderTactic,
   )
 import Racc.Syntax.Parser (parseFormula)
+import Support (ArbFormula (..), ArbTactic (..))
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
-import Test.Tasty.QuickCheck (Arbitrary (..), Gen, elements, oneof, sized, testProperty)
+import Test.Tasty.QuickCheck (testProperty)
 
 parserTests :: TestTree
 parserTests =
@@ -141,6 +143,7 @@ commandParserTests =
         parseProofCommand "exfalso" @?= Right (Run Exfalso)
         parseProofCommand "have a -> b"
           @?= Right (Run (Have Nothing (Implies (Var "a") (Var "b"))))
+        parseProofCommand "auto" @?= Right Auto
         parseProofCommand "  undo  " @?= Right Undo
         parseProofCommand ":help" @?= Right (ProofMeta Help)
         parseProofCommand ":h" @?= Right (ProofMeta Help)
@@ -208,6 +211,8 @@ propertyTests =
         \(ArbFormula f) -> parseFormula (prettyFormula f) == Right f,
       testProperty "ASCII pretty-print round-trips through parseFormula" $
         \(ArbFormula f) -> parseFormula (toAscii (prettyFormula f)) == Right f,
+      testProperty "tactics round-trip through parseProofCommand" $
+        \(ArbTactic tactic) -> parseProofCommand (renderTactic tactic) == Right (Run tactic),
       testProperty "parsers are total on arbitrary strings" $
         \s ->
           let txt = T.pack s
@@ -228,29 +233,6 @@ toAscii = T.concatMap $ \case
   '⊤' -> "True"
   '⊥' -> "False"
   c -> T.singleton c
-
-newtype ArbFormula = ArbFormula Formula
-  deriving (Eq, Show)
-
-instance Arbitrary ArbFormula where
-  arbitrary = ArbFormula <$> sized genFormula
-
-genFormula :: Int -> Gen Formula
-genFormula n
-  | n <= 0 =
-      oneof
-        [ pure Top,
-          pure Bottom,
-          Var <$> elements ["a", "b", "c", "P", "Q1", "foo_bar", "x'"]
-        ]
-  | otherwise =
-      let half = n `div` 2
-       in oneof
-            [ genFormula 0,
-              And <$> genFormula half <*> genFormula half,
-              Or <$> genFormula half <*> genFormula half,
-              Implies <$> genFormula half <*> genFormula half
-            ]
 
 expectDiagnostic :: (Show a) => Either Diagnostic a -> IO Diagnostic
 expectDiagnostic = either pure (assertFailure . ("Expected a diagnostic, got " <>) . show)

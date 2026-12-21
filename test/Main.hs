@@ -4,6 +4,7 @@ import KernelSpec (kernelTests)
 import ParserSpec (parserTests)
 import ProofSpec (proofTests)
 import ReplSpec (replTests)
+import SearchSpec (searchTests)
 import Test.Tasty (defaultMain, testGroup)
 
 main :: IO ()
@@ -14,5 +15,6 @@ main =
       [ parserTests,
         kernelTests,
         proofTests,
-        replTests
+        replTests,
+        searchTests
       ]

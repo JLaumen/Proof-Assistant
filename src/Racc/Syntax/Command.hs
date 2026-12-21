@@ -7,14 +7,15 @@ module Racc.Syntax.Command
     ProofCommand (..),
     parseProofCommand,
     proofCommandHelp,
+    renderTactic,
   )
 where
 
-import Data.List (find)
+import Data.Foldable (find, toList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Racc.Diagnostic (Diagnostic, mergeSpan, suggestClosest)
-import Racc.Logic.Formula (Formula)
+import Racc.Logic.Formula (Formula, prettyFormula)
 import Racc.Logic.Tactic (Name, Tactic (..))
 import Racc.Syntax.Error (SyntaxError (..))
 import Racc.Syntax.Parser
@@ -47,6 +48,7 @@ data TopCommand
 
 data ProofCommand
   = Run !Tactic
+  | Auto
   | Undo
   | ProofMeta !Meta
   deriving (Eq, Show)
@@ -111,11 +113,28 @@ entries =
       constant (Run Exfalso),
     Entry "have" "[h :] f" "prove f, then continue with h : f" $
       const (Run <$> (Have <$> optionalLabel <*> completeFormula)),
+    Entry "auto" "" "search for a proof of the goal" $
+      constant Auto,
     Entry "undo" "" "take back the latest step" $
       constant Undo
   ]
   where
     constant = const . pure
+
+-- | A tactic as it can be entered.
+renderTactic :: Tactic -> Text
+renderTactic = \case
+  Intro h -> T.unwords ("intro" : toList h)
+  Exact h -> "exact " <> h
+  Assumption -> "assumption"
+  Apply h -> "apply " <> h
+  Split -> "split"
+  LeftSide -> "left"
+  RightSide -> "right"
+  Destruct h names -> T.unwords (["destruct", h] <> foldMap (\(x, y) -> [x, y]) names)
+  Trivial -> "trivial"
+  Exfalso -> "exfalso"
+  Have h f -> "have " <> foldMap (<> " : ") h <> prettyFormula f
 
 fullMetaNames :: [Text]
 fullMetaNames = map (fst . metaNames) [minBound ..]

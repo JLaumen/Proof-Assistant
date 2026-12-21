@@ -37,6 +37,7 @@ library
     Racc.Logic.Formula
     Racc.Logic.Kernel
     Racc.Logic.Proof
+    Racc.Logic.Search
     Racc.Logic.Tactic
     Racc.Repl
     Racc.Style
@@ -71,6 +72,8 @@ test-suite racc-proof-assistant-test
     ParserSpec
     ProofSpec
     ReplSpec
+    SearchSpec
+    Support
 
   build-depends:
     base >=4.20 && <5,

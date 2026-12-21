@@ -1,0 +1,59 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check that the tag matches the package version
+        run: |
+          version=$(awk '$1 == "version:" { print $2 }' racc-proof-assistant.cabal)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "ARCHIVE=racc-proof-assistant-$version-linux-x86_64" >> "$GITHUB_ENV"
+
+      - name: Setup Haskell
+        uses: haskell-actions/setup@v2
+        with:
+          ghc-version: "9.10.3"
+          cabal-version: "latest"
+
+      - name: Run tests
+        run: make test
+
+      - name: Build
+        run: make build
+
+      - name: Package
+        run: |
+          mkdir "$ARCHIVE"
+          cp LICENSE README.md "$ARCHIVE"
+          strip -o "$ARCHIVE/racc-proof-assistant" bin/racc-proof-assistant
+          tar czf "$ARCHIVE.tar.gz" "$ARCHIVE"
+          sha256sum "$ARCHIVE.tar.gz" > "$ARCHIVE.tar.gz.sha256"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v version="$VERSION" '
+            $1 == "##" { found = $2 == version; next }
+            found
+          ' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "::error::No changelog entry for $VERSION"; exit 1; }
+          printf '\nThe binary is for Linux on x86-64. It needs glibc 2.39 or newer and GMP.\n' >> notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Racc $VERSION" --notes-file notes.md \
+            "$ARCHIVE.tar.gz" "$ARCHIVE.tar.gz.sha256"

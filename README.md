@@ -17,7 +17,11 @@
 
 An interactive LCF-style proof assistant for intuitionistic propositional logic written in Haskell.
 
-## Quick Start
+## Download
+
+The [latest release](https://github.com/JLaumen/Proof-Assistant/releases/latest) has a binary for Linux on x86-64. It needs glibc 2.39 or newer and GMP. Unpack the archive and run `./racc-proof-assistant`.
+
+## Building from Source
 
 1. Install GHC and Cabal via [GHCup](https://www.haskell.org/ghcup/) (GHC 9.10+).
 2. Run `make run` (or `cabal run`).

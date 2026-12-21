@@ -1,6 +1,6 @@
 # Revision history for racc-proof-assistant
 
-## Unreleased
+## 1.1.0 -- 2026-12-22
 
 * New tactic `auto`, which searches for a proof of the current goal and shows the search as an animation. It finds a proof, written as ordinary tactics, or reports that there is none. Very large searches are given up.
 * In a terminal, the screen is cleared after every input, so that only the current goal shows. Errors and help appear below the goal. Output to files and pipes still scrolls.
